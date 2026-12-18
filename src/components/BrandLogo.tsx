@@ -2,7 +2,7 @@ import React from 'react';
 
 interface BrandLogoProps {
   layoutStyle?: 'standard' | 'royal' | 'modern' | 'journal';
-  theme?: 'classic-bw' | 'warm-gold' | 'midnight';
+  theme?: 'classic-bw' | 'emerald-pearl' | 'midnight';
   size?: 'sm' | 'md' | 'lg';
   className?: string;
 }
@@ -13,32 +13,32 @@ export const BrandEmblem: React.FC<{
   theme?: string;
   className?: string;
 }> = ({ size = 38, layoutStyle = 'standard', theme = 'classic-bw', className = '' }) => {
-  const isWarmGold = theme === 'warm-gold' || layoutStyle === 'royal';
+  const isEmeraldPearl = theme === 'emerald-pearl' || layoutStyle === 'journal';
   const isMidnight = theme === 'midnight' || layoutStyle === 'modern';
-  const isJournal = layoutStyle === 'journal';
+  const isRoyal = layoutStyle === 'royal';
 
-  const strokeColor = isWarmGold 
-    ? '#F59E0B' 
-    : isMidnight 
-    ? '#38BDF8' 
-    : isJournal 
-    ? '#10B981' 
+  const strokeColor = isRoyal
+    ? '#818CF8'
+    : isEmeraldPearl
+    ? '#10B981'
+    : isMidnight
+    ? '#38BDF8'
     : '#F3F4F6';
 
-  const badgeBg = isWarmGold 
-    ? 'rgba(245, 158, 11, 0.12)' 
-    : isMidnight 
-    ? 'rgba(56, 189, 248, 0.12)' 
-    : isJournal 
-    ? 'rgba(16, 185, 129, 0.12)' 
+  const badgeBg = isRoyal
+    ? 'rgba(99, 102, 241, 0.14)'
+    : isEmeraldPearl
+    ? 'rgba(16, 185, 129, 0.12)'
+    : isMidnight
+    ? 'rgba(56, 189, 248, 0.12)'
     : 'rgba(255, 255, 255, 0.08)';
 
-  const badgeBorder = isWarmGold 
-    ? 'rgba(245, 158, 11, 0.35)' 
-    : isMidnight 
-    ? 'rgba(56, 189, 248, 0.35)' 
-    : isJournal 
-    ? 'rgba(16, 185, 129, 0.35)' 
+  const badgeBorder = isRoyal
+    ? 'rgba(129, 140, 248, 0.38)'
+    : isEmeraldPearl
+    ? 'rgba(16, 185, 129, 0.35)'
+    : isMidnight
+    ? 'rgba(56, 189, 248, 0.35)'
     : 'rgba(255, 255, 255, 0.2)';
 
   return (
@@ -92,12 +92,15 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
 }) => {
   const pixelSize = size === 'sm' ? 32 : size === 'lg' ? 44 : 38;
 
-  const isWarmGold = theme === 'warm-gold' || layoutStyle === 'royal';
+  const isRoyal = layoutStyle === 'royal';
+  const isEmeraldPearl = theme === 'emerald-pearl';
   const isMidnight = theme === 'midnight' || layoutStyle === 'modern';
 
-  // Luxury gradient text style depending on active theme
-  const nameGradientClass = isWarmGold
-    ? 'bg-gradient-to-r from-amber-200 via-amber-100 to-amber-300 text-transparent bg-clip-text drop-shadow-[0_2px_10px_rgba(245,158,11,0.25)]'
+  // Clean luxury gradient text style depending on active theme & layout
+  const nameGradientClass = isRoyal
+    ? 'bg-gradient-to-r from-indigo-200 via-white to-indigo-300 text-transparent bg-clip-text drop-shadow-[0_2px_10px_rgba(99,102,241,0.28)]'
+    : isEmeraldPearl
+    ? 'bg-gradient-to-r from-emerald-200 via-white to-teal-200 text-transparent bg-clip-text drop-shadow-[0_2px_10px_rgba(16,185,129,0.25)]'
     : isMidnight
     ? 'bg-gradient-to-r from-sky-200 via-white to-sky-300 text-transparent bg-clip-text drop-shadow-[0_2px_10px_rgba(56,189,248,0.25)]'
     : 'bg-gradient-to-r from-white via-neutral-100 to-neutral-300 text-transparent bg-clip-text drop-shadow-[0_2px_8px_rgba(255,255,255,0.15)]';

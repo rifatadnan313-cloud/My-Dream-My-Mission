@@ -18,7 +18,8 @@ interface SectionData {
 interface ExportPDFParams {
   sections: SectionData[];
   checkedState: Record<string, boolean>;
-  currentTheme: 'classic-bw' | 'warm-gold' | 'midnight';
+  goalProgress?: Record<string, number>;
+  currentTheme: 'classic-bw' | 'emerald-pearl' | 'midnight';
   currentLayoutStyle: 'standard' | 'royal' | 'modern' | 'journal';
   currentFont: 'tiro' | 'anek';
   overallPercent: number;
@@ -35,6 +36,7 @@ export const generateAndDownloadPDF = async (params: ExportPDFParams): Promise<v
   const {
     sections,
     checkedState,
+    goalProgress = {},
     currentTheme,
     currentLayoutStyle,
     currentFont,
@@ -44,36 +46,36 @@ export const generateAndDownloadPDF = async (params: ExportPDFParams): Promise<v
   } = params;
 
   // Determine theme styling for the PDF
-  const isDark = currentTheme === 'midnight' || currentTheme === 'warm-gold';
-  const bgColor = currentTheme === 'warm-gold' 
-    ? '#1C1917' 
+  const isDark = currentTheme === 'midnight';
+  const bgColor = currentTheme === 'emerald-pearl' 
+    ? '#F8FAF9' 
     : currentTheme === 'midnight' 
     ? '#090D16' 
     : '#FFFFFF';
 
-  const textColor = isDark ? '#F8FAFC' : '#111827';
-  const subTextColor = isDark ? '#94A3B8' : '#4B5563';
+  const textColor = isDark ? '#F8FAFC' : '#0F172A';
+  const subTextColor = isDark ? '#94A3B8' : '#475569';
 
-  const accentColor = currentTheme === 'warm-gold' 
-    ? '#F59E0B' 
+  const accentColor = currentTheme === 'emerald-pearl' 
+    ? '#059669' 
     : currentTheme === 'midnight' 
     ? '#38BDF8' 
     : '#171717';
 
-  const cardBg = currentTheme === 'warm-gold' 
-    ? '#292524' 
+  const cardBg = currentTheme === 'emerald-pearl' 
+    ? '#FFFFFF' 
     : currentTheme === 'midnight' 
     ? '#111827' 
     : '#F9FAFB';
 
-  const cardBorder = currentTheme === 'warm-gold' 
-    ? '#44403C' 
+  const cardBorder = currentTheme === 'emerald-pearl' 
+    ? '#D1FAE5' 
     : currentTheme === 'midnight' 
     ? '#1E293B' 
     : '#E5E7EB';
 
-  const checkedBg = currentTheme === 'warm-gold' 
-    ? '#78350F' 
+  const checkedBg = currentTheme === 'emerald-pearl' 
+    ? '#059669' 
     : currentTheme === 'midnight' 
     ? '#0369A1' 
     : '#111827';
@@ -105,10 +107,12 @@ export const generateAndDownloadPDF = async (params: ExportPDFParams): Promise<v
   const sectionsHtml = sections.map((sec, secIdx) => {
     const totalSec = sec.goals.length;
     const doneSec = sec.goals.filter(g => checkedState[g.id]).length;
-    const secPercent = totalSec > 0 ? Math.round((doneSec / totalSec) * 100) : 0;
+    const secProgSum = sec.goals.reduce((acc, g) => acc + (goalProgress[g.id] ?? (checkedState[g.id] ? 100 : 0)), 0);
+    const secPercent = totalSec > 0 ? Math.round(secProgSum / totalSec) : 0;
 
     const goalsHtml = sec.goals.map((g, gIdx) => {
       const isChecked = !!checkedState[g.id];
+      const prog = goalProgress[g.id] ?? (isChecked ? 100 : 0);
       const serial = toBengaliNumber(String(gIdx + 1).padStart(2, '0'));
 
       return `
@@ -125,7 +129,7 @@ export const generateAndDownloadPDF = async (params: ExportPDFParams): Promise<v
             </div>
           </div>
           <span style="font-size: 11px; padding: 2px 8px; border-radius: 999px; margin-left: 12px; background-color: ${isChecked ? (isDark ? 'rgba(16,185,129,0.2)' : '#D1FAE5') : (isDark ? 'rgba(255,255,255,0.05)' : '#F3F4F6')}; color: ${isChecked ? '#10B981' : subTextColor}; font-weight: 600; flex-shrink: 0;">
-            ${isChecked ? 'সম্পন্ন' : 'চলমান'}
+            ${isChecked ? 'সম্পন্ন (১০০%)' : `${toBengaliNumber(prog)}%`}
           </span>
         </div>
       `;

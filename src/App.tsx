@@ -24,14 +24,17 @@ import {
   Layout,
   Bookmark,
   Award,
-  Loader2
+  Loader2,
+  Lightbulb
 } from 'lucide-react';
 import { BrandLogo, BrandEmblem } from './components/BrandLogo';
 import { generateAndDownloadPDF } from './utils/pdfExport';
+import { GOAL_SUGGESTIONS } from './data/goalSuggestions';
 
 interface Goal {
   id: string;
   text: string;
+  suggestions?: string[];
 }
 
 interface SectionData {
@@ -43,7 +46,7 @@ interface SectionData {
   goals: Goal[];
   hasCards?: boolean;
   isCustom?: boolean;
-  edgeStyle?: 'default' | 'gold' | 'cyan' | 'double' | 'dashed';
+  edgeStyle?: 'default' | 'emerald' | 'gold' | 'cyan' | 'double' | 'dashed';
 }
 
 const initialSections: SectionData[] = [
@@ -190,6 +193,7 @@ export type LayoutStyle = 'standard' | 'royal' | 'modern' | 'journal';
 export default function App() {
   const [sections, setSections] = useState<SectionData[]>(initialSections);
   const [checkedState, setCheckedState] = useState<Record<string, boolean>>({});
+  const [goalProgress, setGoalProgress] = useState<Record<string, number>>({});
   const [notesState, setNotesState] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeSectionId, setActiveSectionId] = useState<string>('scholar');
@@ -197,7 +201,7 @@ export default function App() {
   const [menuViewMode, setMenuViewMode] = useState<'nav' | 'settings'>('nav');
   
   // Theme, Font & Layout Style states
-  const [currentTheme, setCurrentTheme] = useState<'classic-bw' | 'warm-gold' | 'midnight'>('classic-bw');
+  const [currentTheme, setCurrentTheme] = useState<'classic-bw' | 'emerald-pearl' | 'midnight'>('classic-bw');
   const [currentFont, setCurrentFont] = useState<'tiro' | 'anek'>('tiro');
   const [currentLayoutStyle, setCurrentLayoutStyle] = useState<LayoutStyle>('standard');
 
@@ -223,6 +227,11 @@ export default function App() {
   const [addingGoalSectionId, setAddingGoalSectionId] = useState<string | null>(null);
   const [newGoalInputText, setNewGoalInputText] = useState<string>('');
   const [edgeSelectorSectionId, setEdgeSelectorSectionId] = useState<string | null>(null);
+
+  // Per-goal learning suggestions ("কী কী শেখা লাগবে") states
+  const [expandedGoalSuggestions, setExpandedGoalSuggestions] = useState<Record<string, boolean>>({});
+  const [checkedSuggestions, setCheckedSuggestions] = useState<Record<string, boolean>>({});
+  const [newSuggestionInputs, setNewSuggestionInputs] = useState<Record<string, string>>({});
 
   const clickCountsRef = React.useRef<Record<string, { count: number; timer: any }>>({});
 
@@ -267,8 +276,12 @@ export default function App() {
       }
       setSections(loadedSections);
 
-      const savedTheme = localStorage.getItem('mdmm-theme') as any;
-      if (savedTheme) setCurrentTheme(savedTheme);
+      const savedTheme = localStorage.getItem('mdmm-theme');
+      if (savedTheme === 'warm-gold' || savedTheme === 'emerald-pearl') {
+        setCurrentTheme('emerald-pearl');
+      } else if (savedTheme === 'midnight' || savedTheme === 'classic-bw') {
+        setCurrentTheme(savedTheme);
+      }
 
       const savedFont = localStorage.getItem('mdmm-font') as any;
       if (savedFont) setCurrentFont(savedFont);
@@ -279,19 +292,39 @@ export default function App() {
       }
 
       const loadedChecks: Record<string, boolean> = {};
+      const loadedProgress: Record<string, number> = {};
       const loadedNotes: Record<string, string> = {};
 
       loadedSections.forEach(sec => {
         sec.goals.forEach(g => {
           const val = localStorage.getItem('mdmm-' + g.id);
-          if (val === '1') loadedChecks[g.id] = true;
+          const progVal = localStorage.getItem('mdmm-prog-' + g.id);
+          if (progVal !== null) {
+            const parsedProg = Math.min(100, Math.max(0, Number(progVal) || 0));
+            loadedProgress[g.id] = parsedProg;
+            loadedChecks[g.id] = parsedProg === 100;
+          } else if (val === '1') {
+            loadedChecks[g.id] = true;
+            loadedProgress[g.id] = 100;
+          } else {
+            loadedProgress[g.id] = 0;
+          }
         });
         const noteVal = localStorage.getItem('mdmm-note-' + sec.id);
         if (noteVal) loadedNotes[sec.id] = noteVal;
       });
 
       setCheckedState(loadedChecks);
+      setGoalProgress(loadedProgress);
       setNotesState(loadedNotes);
+
+      const savedSugChecks = localStorage.getItem('mdmm-sug-checks');
+      if (savedSugChecks) {
+        const parsedSug = JSON.parse(savedSugChecks);
+        if (parsedSug && typeof parsedSug === 'object') {
+          setCheckedSuggestions(parsedSug);
+        }
+      }
     } catch (e) {
       console.error(e);
     }
@@ -336,7 +369,7 @@ export default function App() {
     localStorage.setItem('mdmm-custom-sections', JSON.stringify(updatedSections));
   };
 
-  const handleThemeChange = (theme: 'classic-bw' | 'warm-gold' | 'midnight') => {
+  const handleThemeChange = (theme: 'classic-bw' | 'emerald-pearl' | 'midnight') => {
     setCurrentTheme(theme);
     localStorage.setItem('mdmm-theme', theme);
   };
@@ -357,15 +390,85 @@ export default function App() {
   };
 
   const handleCheckboxChange = (id: string, checked: boolean) => {
-    const updated = { ...checkedState, [id]: checked };
-    setCheckedState(updated);
+    const updatedChecks = { ...checkedState, [id]: checked };
+    const nextProgress = checked ? 100 : 0;
+    const updatedProgress = { ...goalProgress, [id]: nextProgress };
+    setCheckedState(updatedChecks);
+    setGoalProgress(updatedProgress);
     localStorage.setItem('mdmm-' + id, checked ? '1' : '0');
+    localStorage.setItem('mdmm-prog-' + id, String(nextProgress));
+  };
+
+  const handleGoalProgressChange = (id: string, value: number) => {
+    const clamped = Math.min(100, Math.max(0, Math.round(value)));
+    const isComplete = clamped === 100;
+    setGoalProgress(prev => ({ ...prev, [id]: clamped }));
+    setCheckedState(prev => ({ ...prev, [id]: isComplete }));
+    localStorage.setItem('mdmm-prog-' + id, String(clamped));
+    localStorage.setItem('mdmm-' + id, isComplete ? '1' : '0');
   };
 
   const handleNoteChange = (sectionId: string, value: string) => {
     const updated = { ...notesState, [sectionId]: value };
     setNotesState(updated);
     localStorage.setItem('mdmm-note-' + sectionId, value);
+  };
+
+  const getGoalSuggestions = (goal: Goal): string[] => {
+    if (Array.isArray(goal.suggestions)) {
+      return goal.suggestions;
+    }
+    return GOAL_SUGGESTIONS[goal.id] ?? [];
+  };
+
+  const toggleSuggestionExpand = (goalId: string) => {
+    setExpandedGoalSuggestions(prev => ({ ...prev, [goalId]: !prev[goalId] }));
+  };
+
+  const toggleSuggestionCheck = (goalId: string, sugText: string) => {
+    const key = `${goalId}::${sugText}`;
+    setCheckedSuggestions(prev => {
+      const next = { ...prev, [key]: !prev[key] };
+      localStorage.setItem('mdmm-sug-checks', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const handleAddSuggestionToGoal = (sectionId: string, goalId: string, sugText: string) => {
+    const trimmed = sugText.trim();
+    if (!trimmed) return;
+    const updated = sections.map(sec => {
+      if (sec.id !== sectionId) return sec;
+      return {
+        ...sec,
+        goals: sec.goals.map(g => {
+          if (g.id !== goalId) return g;
+          const existing = getGoalSuggestions(g);
+          if (existing.includes(trimmed)) return g;
+          return { ...g, suggestions: [...existing, trimmed] };
+        })
+      };
+    });
+    saveCustomSectionsToStorage(updated);
+    setNewSuggestionInputs(prev => ({ ...prev, [goalId]: '' }));
+  };
+
+  const handleDeleteSuggestionFromGoal = (sectionId: string, goalId: string, sugIndex: number) => {
+    const updated = sections.map(sec => {
+      if (sec.id !== sectionId) return sec;
+      return {
+        ...sec,
+        goals: sec.goals.map(g => {
+          if (g.id !== goalId) return g;
+          const existing = getGoalSuggestions(g);
+          return {
+            ...g,
+            suggestions: existing.filter((_, idx) => idx !== sugIndex)
+          };
+        })
+      };
+    });
+    saveCustomSectionsToStorage(updated);
   };
 
   const handleAddStepToNewSec = (e: React.FormEvent) => {
@@ -494,7 +597,7 @@ export default function App() {
     saveCustomSectionsToStorage(updated);
   };
 
-  const handleUpdateEdgeStyle = (sectionId: string, style: 'default' | 'gold' | 'cyan' | 'double' | 'dashed') => {
+  const handleUpdateEdgeStyle = (sectionId: string, style: 'default' | 'emerald' | 'gold' | 'cyan' | 'double' | 'dashed') => {
     const updated = sections.map(sec => {
       if (sec.id === sectionId) {
         return {
@@ -510,12 +613,13 @@ export default function App() {
 
   const getSectionEdgeClass = (edgeStyle?: string) => {
     switch (edgeStyle) {
+      case 'emerald':
       case 'gold':
-        return 'border-2 border-amber-500 shadow-[0_0_28px_rgba(245,158,11,0.25)] ring-1 ring-amber-400/80 rounded-3xl';
+        return 'border-2 border-emerald-500 shadow-[0_0_28px_rgba(16,185,129,0.22)] ring-1 ring-emerald-400/80 rounded-3xl';
       case 'cyan':
         return 'border-2 border-sky-400 shadow-[0_0_28px_rgba(56,189,248,0.3)] ring-1 ring-sky-400/80 rounded-3xl';
       case 'double':
-        return 'border-4 border-double border-amber-400/90 shadow-xl rounded-3xl';
+        return 'border-4 border-double border-indigo-400/90 shadow-xl rounded-3xl';
       case 'dashed':
         return 'border-2 border-dashed border-emerald-500/80 shadow-md rounded-3xl';
       default:
@@ -527,7 +631,10 @@ export default function App() {
     localStorage.clear();
     setSections(initialSections);
     setCheckedState({});
+    setGoalProgress({});
     setNotesState({});
+    setCheckedSuggestions({});
+    setExpandedGoalSuggestions({});
     setIsResetConfirmOpen(false);
   };
 
@@ -538,6 +645,7 @@ export default function App() {
       await generateAndDownloadPDF({
         sections,
         checkedState,
+        goalProgress,
         currentTheme,
         currentLayoutStyle,
         currentFont,
@@ -567,15 +675,22 @@ export default function App() {
     return Object.values(checkedState).filter(Boolean).length;
   }, [checkedState]);
 
-  const overallPercent = totalGoalsCount > 0 ? Math.round((doneGoalsCount / totalGoalsCount) * 100) : 0;
+  const overallPercent = useMemo(() => {
+    if (totalGoalsCount === 0) return 0;
+    const sum = sections.reduce(
+      (acc, s) => acc + s.goals.reduce((gAcc, g) => gAcc + (goalProgress[g.id] ?? (checkedState[g.id] ? 100 : 0)), 0),
+      0
+    );
+    return Math.round(sum / totalGoalsCount);
+  }, [sections, totalGoalsCount, goalProgress, checkedState]);
 
   // Filter query matching
   const query = searchQuery.trim().toLowerCase();
 
   const getSectionPercent = (sectionGoals: Goal[]) => {
     if (sectionGoals.length === 0) return 0;
-    const done = sectionGoals.filter(g => checkedState[g.id]).length;
-    return Math.round((done / sectionGoals.length) * 100);
+    const sum = sectionGoals.reduce((acc, g) => acc + (goalProgress[g.id] ?? (checkedState[g.id] ? 100 : 0)), 0);
+    return Math.round(sum / sectionGoals.length);
   };
 
   // Theme styling definitions - dynamic theme effects for main goals with zero black effects
@@ -612,37 +727,35 @@ export default function App() {
       activePill: 'bg-neutral-200 text-neutral-800 border border-neutral-400/50',
       selectionClass: 'selection:bg-neutral-800 selection:text-white'
     },
-    'warm-gold': {
-      bg: 'bg-[#fdfbf7] text-[#1c1917]',
-      headerBg: 'bg-[#292524] text-[#fef3c7] border-stone-700',
-      heroBg: 'bg-[#1c1917] text-[#fef3c7]',
-      cardBg: 'bg-white border-stone-300 text-stone-900',
-      drawerBg: 'bg-[#1c1917] text-amber-100 border-stone-700',
-      modalBg: 'bg-[#fffbf0] text-stone-900 border-stone-300',
-      inputBg: 'bg-white text-stone-900 border-stone-300',
-      fabBg: 'bg-[#b45309] text-white border-amber-600 hover:bg-[#92400e]',
-      fabShadow: 'shadow-[0_8px_25px_rgba(217,119,6,0.35)]',
-      progressBarBg: 'bg-stone-200',
-      progressBarFill: 'bg-[#b45309]',
-      accentBtn: 'bg-[#b45309] text-white hover:bg-[#92400e]',
-      secondaryBtn: 'bg-stone-200 text-stone-800 hover:bg-stone-300',
-      selectedItemBg: 'bg-amber-100 text-amber-950 shadow-md font-semibold border border-amber-300',
-      menuBtn: 'bg-[#b45309] text-amber-50 hover:bg-[#92400e] border border-amber-400/50 font-bold shadow-md',
-      drawerActiveTab: 'border-amber-400 text-amber-300',
-      drawerLinkActive: 'bg-gradient-to-r from-amber-500 to-amber-600 text-white font-bold border-amber-300 shadow-[0_4px_16px_rgba(217,119,6,0.35)]',
-      drawerLink: 'bg-stone-900/80 text-amber-100/90 border-amber-500/20 hover:border-amber-400 hover:bg-stone-800',
-      contentsHeader: 'text-amber-600 font-bold',
-      // Main goal effect in contents index - warm golden radiant glow, NO black
-      contentsSelected: 'bg-gradient-to-r from-amber-100 to-amber-50 text-amber-950 border-l-4 border-l-amber-600 shadow-[0_4px_20px_rgba(217,119,6,0.22)] font-bold border border-amber-300 ring-1 ring-amber-400/50',
-      contentsNormal: 'text-stone-800 hover:bg-amber-100/70 hover:text-stone-950 border border-transparent hover:border-amber-300',
-      // Main goal card on page - vibrant golden amber effect, NO black
-      sectionActiveEffect: 'ring-2 ring-amber-500/70 shadow-[0_8px_32px_rgba(217,119,6,0.20)] border-amber-400',
-      sectionNormalEffect: 'shadow-[0_4px_20px_rgba(217,119,6,0.07)] border-stone-200',
-      sectionHeaderActive: 'bg-gradient-to-r from-amber-100/60 via-amber-50/20 to-transparent border-b-amber-300/80',
-      sectionHeaderNormal: 'border-b-stone-200',
-      sectionTopAccent: 'bg-gradient-to-r from-amber-400 via-amber-500 to-amber-400',
-      activePill: 'bg-amber-100 text-amber-900 border border-amber-400/60 shadow-xs',
-      selectionClass: 'selection:bg-amber-600 selection:text-white'
+    'emerald-pearl': {
+      bg: 'bg-[#f8faf9] text-[#0f172a]',
+      headerBg: 'bg-[#071a17] text-emerald-50 border-emerald-950',
+      heroBg: 'bg-[#0a231f] text-emerald-50',
+      cardBg: 'bg-white border-emerald-900/15 text-slate-900',
+      drawerBg: 'bg-[#091c18] text-emerald-50 border-emerald-900/50',
+      modalBg: 'bg-[#fbfdfc] text-slate-900 border-emerald-200',
+      inputBg: 'bg-white text-slate-900 border-emerald-200',
+      fabBg: 'bg-emerald-700 text-white border-emerald-500 hover:bg-emerald-800',
+      fabShadow: 'shadow-[0_8px_25px_rgba(5,150,105,0.32)]',
+      progressBarBg: 'bg-emerald-100',
+      progressBarFill: 'bg-emerald-600',
+      accentBtn: 'bg-emerald-700 text-white hover:bg-emerald-800',
+      secondaryBtn: 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100',
+      selectedItemBg: 'bg-emerald-50 text-emerald-950 shadow-md font-semibold border border-emerald-300',
+      menuBtn: 'bg-emerald-600 text-white hover:bg-emerald-500 border border-emerald-400/50 font-bold shadow-md',
+      drawerActiveTab: 'border-emerald-400 text-emerald-300',
+      drawerLinkActive: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold border-emerald-300 shadow-[0_4px_16px_rgba(16,185,129,0.35)]',
+      drawerLink: 'bg-emerald-950/60 text-emerald-100/90 border-emerald-500/20 hover:border-emerald-400 hover:bg-emerald-900/70',
+      contentsHeader: 'text-emerald-700 font-bold',
+      contentsSelected: 'bg-gradient-to-r from-emerald-50 to-teal-50/70 text-emerald-950 border-l-4 border-l-emerald-600 shadow-[0_4px_20px_rgba(16,185,129,0.16)] font-bold border border-emerald-300 ring-1 ring-emerald-400/40',
+      contentsNormal: 'text-slate-700 hover:bg-emerald-50/80 hover:text-emerald-950 border border-transparent hover:border-emerald-200',
+      sectionActiveEffect: 'ring-2 ring-emerald-500/60 shadow-[0_8px_32px_rgba(5,150,105,0.14)] border-emerald-400',
+      sectionNormalEffect: 'shadow-[0_4px_20px_rgba(15,23,42,0.05)] border-emerald-900/10',
+      sectionHeaderActive: 'bg-gradient-to-r from-emerald-50/80 via-teal-50/30 to-transparent border-b-emerald-200',
+      sectionHeaderNormal: 'border-b-slate-200',
+      sectionTopAccent: 'bg-gradient-to-r from-emerald-400 via-teal-500 to-emerald-400',
+      activePill: 'bg-emerald-100 text-emerald-900 border border-emerald-400/50 shadow-xs',
+      selectionClass: 'selection:bg-emerald-700 selection:text-white'
     },
     'midnight': {
       bg: 'bg-[#090d16] text-[#e2e8f0]',
@@ -797,7 +910,7 @@ export default function App() {
                     const numStr = String(idx + 1).padStart(2, '0');
                     const totalSecGoals = s.goals.length;
                     const doneSecGoals = s.goals.filter(g => checkedState[g.id]).length;
-                    const secPercent = totalSecGoals > 0 ? Math.round((doneSecGoals / totalSecGoals) * 100) : 0;
+                    const secPercent = getSectionPercent(s.goals);
 
                     return (
                       <button
@@ -873,15 +986,15 @@ export default function App() {
                         onClick={() => handleLayoutStyleChange('royal')}
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
                           currentLayoutStyle === 'royal' 
-                            ? 'border-amber-400 bg-amber-500/15 font-semibold text-amber-200' 
+                            ? 'border-indigo-400 bg-indigo-500/15 font-semibold text-indigo-200' 
                             : 'border-current/15 bg-current/5 opacity-80 hover:opacity-100'
                         }`}
                       >
                         <div>
-                          <div className="text-xs font-bold">রয়্যাল হেরিটেজ</div>
-                          <div className="text-[10px] opacity-70">দ্বীনি আভিজাত্য</div>
+                          <div className="text-xs font-bold">রয়্যাল ইন্ডিগো</div>
+                          <div className="text-[10px] opacity-70">আভিজাত্য ও গাম্ভীর্য</div>
                         </div>
-                        {currentLayoutStyle === 'royal' && <Check size={14} className="text-amber-400 shrink-0" />}
+                        {currentLayoutStyle === 'royal' && <Check size={14} className="text-indigo-400 shrink-0" />}
                       </button>
 
                       <button
@@ -936,14 +1049,14 @@ export default function App() {
                       </button>
 
                       <button
-                        onClick={() => handleThemeChange('warm-gold')}
+                        onClick={() => handleThemeChange('emerald-pearl')}
                         className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer text-xs ${
-                          currentTheme === 'warm-gold' 
-                            ? 'border-amber-400 bg-amber-500/20 text-amber-200 font-bold' 
+                          currentTheme === 'emerald-pearl' 
+                            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 font-bold' 
                             : 'border-current/15 bg-current/5 opacity-75 hover:opacity-100'
                         }`}
                       >
-                        <span className="block text-[11px]">ওয়ার্ম গোল্ড</span>
+                        <span className="block text-[11px]">এমেরাল্ড পার্ল</span>
                       </button>
 
                       <button
@@ -1008,7 +1121,7 @@ export default function App() {
                         className="w-full p-3 rounded-xl border border-current/15 bg-current/5 hover:bg-current/10 text-left transition-all cursor-pointer flex items-center justify-between text-xs font-semibold"
                       >
                         <div className="flex items-center gap-2">
-                          <FileDown size={15} className="text-amber-400" />
+                          <FileDown size={15} className="text-emerald-400" />
                           <span>PDF ডাউনলোড ও প্রিন্ট</span>
                         </div>
                         <ChevronRight size={14} className="opacity-60" />
@@ -1044,13 +1157,13 @@ export default function App() {
 
       {/* Hero Section */}
       <section id="home" className={`relative overflow-hidden ${activeTheme.heroBg} ${
-        currentLayoutStyle === 'royal' ? 'border-y border-amber-500/30' : currentLayoutStyle === 'modern' ? 'border-y border-white/10' : ''
+        currentLayoutStyle === 'royal' ? 'border-y border-indigo-500/30' : currentLayoutStyle === 'modern' ? 'border-y border-white/10' : ''
       }`}>
         {/* Style Specific Atmospheric Backgrounds */}
         {currentLayoutStyle === 'royal' ? (
           <>
-            <div className="absolute inset-0 bg-gradient-to-b from-amber-500/[0.05] via-amber-950/[0.02] to-transparent pointer-events-none" />
-            <div className="absolute w-[360px] h-[360px] bg-amber-500/10 rounded-full blur-3xl -top-24 -right-24 pointer-events-none" />
+            <div className="absolute inset-0 bg-gradient-to-b from-indigo-500/[0.06] via-indigo-950/[0.02] to-transparent pointer-events-none" />
+            <div className="absolute w-[360px] h-[360px] bg-indigo-500/12 rounded-full blur-3xl -top-24 -right-24 pointer-events-none" />
           </>
         ) : currentLayoutStyle === 'modern' ? (
           <>
@@ -1068,7 +1181,7 @@ export default function App() {
         <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-20 sm:py-24 relative z-10">
           {/* Hero Kicker */}
           {currentLayoutStyle === 'royal' ? (
-            <div className="font-serif text-xs uppercase tracking-[0.2em] text-amber-400 font-bold mb-3 flex items-center gap-2">
+            <div className="font-serif text-xs uppercase tracking-[0.2em] text-indigo-300 font-bold mb-3 flex items-center gap-2">
               <Crown size={15} /> <span>বিসমিল্লাহির রাহমানির রাহিম · উচ্চতর জীবন লক্ষ্য ও গবেষণা রূপরেখা</span>
             </div>
           ) : currentLayoutStyle === 'modern' ? (
@@ -1103,7 +1216,7 @@ export default function App() {
               href="#contents" 
               className={`${activeTheme.accentBtn} font-semibold text-xs tracking-wide px-5 py-2.5 rounded-xl shadow-md transition-all flex items-center justify-center cursor-pointer h-10 min-w-[140px]`}
             >
-              {currentLayoutStyle === 'royal' && <Crown size={14} className="mr-1.5 text-amber-300" />}
+              {currentLayoutStyle === 'royal' && <Crown size={14} className="mr-1.5 text-indigo-200" />}
               {currentLayoutStyle === 'modern' && <Sparkles size={14} className="mr-1.5" />}
               {currentLayoutStyle === 'journal' && <Bookmark size={14} className="mr-1.5" />}
               আমার লক্ষ্যগুলো
@@ -1132,13 +1245,13 @@ export default function App() {
               return (
                 <div 
                   key={sIdx} 
-                  className={`p-4 sm:p-6 rounded-2xl border border-amber-500/30 bg-gradient-to-b from-amber-500/[0.06] to-transparent shadow-lg transition-all duration-300 hover:border-amber-400/50 hover:-translate-y-0.5 relative overflow-hidden ${activeTheme.cardBg}`}
+                  className={`p-4 sm:p-6 rounded-2xl border border-indigo-500/30 bg-gradient-to-b from-indigo-500/[0.06] to-transparent shadow-lg transition-all duration-300 hover:border-indigo-400/50 hover:-translate-y-0.5 relative overflow-hidden ${activeTheme.cardBg}`}
                 >
-                  <div className="text-[10px] font-serif uppercase tracking-widest text-amber-400/90 font-bold mb-1 flex items-center gap-1.5">
+                  <div className="text-[10px] font-serif uppercase tracking-widest text-indigo-500 font-bold mb-1 flex items-center gap-1.5">
                     <span>❖</span>
                     <span>সাধনা {toBengaliNumber(stat.num)}</span>
                   </div>
-                  <strong className="block text-2xl sm:text-3xl font-semibold mb-1 font-serif text-amber-200">{stat.val}</strong>
+                  <strong className={`block text-2xl sm:text-3xl font-semibold mb-1 font-serif ${currentTheme === 'midnight' ? 'text-indigo-200' : 'text-indigo-950'}`}>{stat.val}</strong>
                   <span className="text-[10px] sm:text-[11px] uppercase tracking-wider opacity-80 font-medium">{stat.label}</span>
                 </div>
               );
@@ -1166,7 +1279,7 @@ export default function App() {
                   key={sIdx} 
                   className={`p-4 sm:p-6 rounded-2xl border border-current/15 bg-stone-500/[0.03] shadow-md transition-all duration-300 hover:border-emerald-500/40 hover:-translate-y-0.5 relative ${activeTheme.cardBg}`}
                 >
-                  <div className="text-[10px] font-sans font-medium uppercase tracking-wider text-emerald-400 mb-1">
+                  <div className="text-[10px] font-sans font-medium uppercase tracking-wider text-emerald-500 mb-1">
                     অধ্যায় {toBengaliNumber(stat.num)}
                   </div>
                   <strong className="block text-2xl sm:text-3xl font-semibold mb-1">{stat.val}</strong>
@@ -1188,7 +1301,7 @@ export default function App() {
         {/* CONTENTS Section - Stylized by layout */}
         <div id="contents" className={`mb-10 transition-all ${
           currentLayoutStyle === 'royal' 
-            ? `border border-amber-500/30 rounded-3xl p-6 sm:p-10 shadow-xl bg-gradient-to-b from-amber-500/[0.04] to-transparent relative overflow-hidden ${activeTheme.cardBg}`
+            ? `border border-indigo-500/30 rounded-3xl p-6 sm:p-10 shadow-xl bg-gradient-to-b from-indigo-500/[0.04] to-transparent relative overflow-hidden ${activeTheme.cardBg}`
             : currentLayoutStyle === 'modern'
             ? `border border-white/10 rounded-3xl backdrop-blur-xl p-6 sm:p-8 shadow-xl bg-white/[0.03] relative overflow-hidden ${activeTheme.cardBg}`
             : currentLayoutStyle === 'journal'
@@ -1201,14 +1314,14 @@ export default function App() {
 
           {/* CONTENTS Header */}
           {currentLayoutStyle === 'royal' ? (
-            <div className="flex items-center justify-between mb-6 pb-4 border-b border-amber-500/20">
+            <div className="flex items-center justify-between mb-6 pb-4 border-b border-indigo-500/20">
               <div className="flex items-center gap-2">
-                <Crown size={17} className="text-amber-400" />
-                <h2 className="text-base sm:text-lg font-bold font-serif text-amber-200">
+                <Crown size={17} className="text-indigo-500" />
+                <h2 className={`text-base sm:text-lg font-bold font-serif ${currentTheme === 'midnight' ? 'text-indigo-200' : 'text-indigo-950'}`}>
                   সূচিপত্র · সম্মানিত লক্ষ্য ও গবেষণার বিষয়সমূহ
                 </h2>
               </div>
-              <span className="font-serif text-xs text-amber-400/80 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/20">
+              <span className="font-serif text-xs text-indigo-500 px-2.5 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20">
                 {toBengaliNumber(sections.length)}টি মূল ক্ষেত্র
               </span>
             </div>
@@ -1261,12 +1374,12 @@ export default function App() {
                       ? activeTheme.contentsSelected 
                       : activeTheme.contentsNormal
                   } ${
-                    currentLayoutStyle === 'royal' && isSelected ? 'border-2 border-amber-400/60' : ''
+                    currentLayoutStyle === 'royal' && isSelected ? 'border-2 border-indigo-400/60' : ''
                   }`}
                 >
                   <span className="text-sm sm:text-base tracking-wide truncate font-medium flex items-center gap-2">
                     {currentLayoutStyle === 'royal' && (
-                      <span className={`font-serif shrink-0 ${isSelected ? 'text-amber-600 dark:text-amber-300 font-bold' : 'text-amber-500'}`}>❖</span>
+                      <span className={`font-serif shrink-0 ${isSelected ? 'text-indigo-600 dark:text-indigo-300 font-bold' : 'text-indigo-500'}`}>❖</span>
                     )}
                     {currentLayoutStyle === 'modern' && (
                       <span className={`font-mono text-xs shrink-0 ${isSelected ? 'text-sky-400 font-bold' : 'text-sky-400 opacity-80'}`}>[{numStr}]</span>
@@ -1321,9 +1434,15 @@ export default function App() {
         <div className="space-y-12 sm:space-y-16">
           {sections.map((sec, secIdx) => {
             const secPercent = getSectionPercent(sec.goals);
-            const filteredGoals = sec.goals.filter(g => 
-              !query || g.text.toLowerCase().includes(query) || sec.title.toLowerCase().includes(query)
-            );
+            const filteredGoals = sec.goals.filter(g => {
+              if (!query) return true;
+              const sugs = getGoalSuggestions(g);
+              return (
+                g.text.toLowerCase().includes(query) ||
+                sec.title.toLowerCase().includes(query) ||
+                sugs.some(s => s.toLowerCase().includes(query))
+              );
+            });
 
             if (query && filteredGoals.length === 0) return null;
             const isSecActive = activeSectionId === sec.id;
@@ -1336,7 +1455,7 @@ export default function App() {
                   sec.edgeStyle && sec.edgeStyle !== 'default'
                     ? `${getSectionEdgeClass(sec.edgeStyle)} ${activeTheme.cardBg}`
                     : currentLayoutStyle === 'royal'
-                    ? `border border-amber-500/30 rounded-3xl shadow-xl bg-gradient-to-b from-amber-500/[0.04] to-transparent`
+                    ? `border border-indigo-500/30 rounded-3xl shadow-xl bg-gradient-to-b from-indigo-500/[0.04] to-transparent`
                     : currentLayoutStyle === 'modern'
                     ? `border border-white/10 rounded-3xl backdrop-blur-xl shadow-xl bg-white/[0.03]`
                     : currentLayoutStyle === 'journal'
@@ -1403,7 +1522,7 @@ export default function App() {
                       >
                         <div className="flex items-center gap-2 mb-1 flex-wrap">
                           {currentLayoutStyle === 'royal' ? (
-                            <div className="flex items-center gap-1.5 font-serif text-[11px] tracking-[0.15em] uppercase font-bold text-amber-400">
+                            <div className="flex items-center gap-1.5 font-serif text-[11px] tracking-[0.15em] uppercase font-bold text-indigo-500">
                               <Crown size={13} />
                               <span>✦ সাধনা 0{secIdx + 1} · {sec.kicker || 'উচ্চতর সাধনা'} ✦</span>
                             </div>
@@ -1435,7 +1554,7 @@ export default function App() {
 
                       <div className="shrink-0 flex items-center gap-3 font-sans">
                         <span className="text-xs font-semibold px-3.5 py-1.5 rounded-full opacity-90 bg-current/10">
-                          {secPercent}% সম্পন্ন
+                          {toBengaliNumber(secPercent)}% সম্পন্ন
                         </span>
                         {unlockedSectionDeletes[sec.id] && (
                           <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
@@ -1469,7 +1588,7 @@ export default function App() {
                                 </button>
                                 <button
                                   onClick={() => setEdgeSelectorSectionId(edgeSelectorSectionId === sec.id ? null : sec.id)}
-                                  className="text-amber-600 hover:text-amber-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/10 transition-colors cursor-pointer flex items-center gap-1"
+                                  className="text-indigo-600 hover:text-indigo-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-500/10 transition-colors cursor-pointer flex items-center gap-1"
                                   title="কার্ডের ধারের স্টাইল পরিবর্তন"
                                 >
                                   <Palette size={13} /> ধারের স্টাইল
@@ -1511,7 +1630,7 @@ export default function App() {
                   <div className="mb-8 font-sans">
                     <div className="flex justify-between text-xs opacity-80 mb-2">
                       <span className="font-medium">এই বিভাগের অগ্রগতি</span>
-                      <span className="font-semibold">{secPercent}%</span>
+                      <span className="font-semibold tabular-nums">{toBengaliNumber(secPercent)}%</span>
                     </div>
                     <div className={`h-2.5 rounded-full overflow-hidden w-full ${activeTheme.progressBarBg}`}>
                       <div 
@@ -1521,10 +1640,11 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Goals List with Triple-Click Edit & Delete Unlock */}
+                  {/* Goals List with Individual Progress Tracker per Task & Triple-Click Edit/Delete Unlock */}
                   <ul className="space-y-3 mb-6">
                     {(query ? filteredGoals : sec.goals).map(goal => {
                       const isChecked = !!checkedState[goal.id];
+                      const currentProg = goalProgress[goal.id] ?? (isChecked ? 100 : 0);
                       const origIdx = sec.goals.findIndex(g => g.id === goal.id);
                       const serialNo = origIdx !== -1 ? origIdx + 1 : 1;
                       const serialStr = String(serialNo).padStart(2, '0');
@@ -1532,9 +1652,9 @@ export default function App() {
                       return (
                         <li 
                           key={goal.id} 
-                          className={`group flex items-center justify-between gap-4 p-4 transition-all relative ${
+                          className={`group flex flex-col gap-3 p-4 transition-all relative ${
                             currentLayoutStyle === 'royal'
-                              ? 'rounded-2xl border shadow-sm hover:shadow-md hover:border-amber-400/60'
+                              ? 'rounded-2xl border shadow-sm hover:shadow-md hover:border-indigo-400/60'
                               : currentLayoutStyle === 'modern'
                               ? 'rounded-2xl border backdrop-blur-md shadow-sm hover:shadow-[0_8px_25px_rgba(56,189,248,0.1)] hover:border-sky-400/50'
                               : currentLayoutStyle === 'journal'
@@ -1542,13 +1662,13 @@ export default function App() {
                               : 'rounded-2xl border shadow-xs hover:border-current/30'
                           } ${
                             isChecked 
-                              ? (currentTheme === 'warm-gold'
-                                  ? 'border-amber-400/50 bg-amber-50/60 text-stone-900 shadow-sm'
+                              ? (currentTheme === 'emerald-pearl'
+                                  ? 'border-emerald-400/60 bg-emerald-50/70 text-slate-900 shadow-sm'
                                   : currentTheme === 'midnight'
                                   ? 'border-slate-700 bg-slate-900/60 text-slate-100 shadow-sm'
                                   : 'border-neutral-300 bg-neutral-100/70 text-neutral-900 shadow-sm')
-                              : (currentTheme === 'warm-gold'
-                                  ? 'border-stone-300 bg-white hover:border-amber-500 shadow-sm text-stone-900'
+                              : (currentTheme === 'emerald-pearl'
+                                  ? 'border-emerald-900/15 bg-white hover:border-emerald-500 shadow-sm text-slate-900'
                                   : currentTheme === 'midnight'
                                   ? 'border-slate-700 bg-[#111827] hover:border-sky-400 shadow-sm text-slate-100'
                                   : 'border-neutral-200 bg-white hover:border-neutral-400 shadow-sm text-neutral-900')
@@ -1585,115 +1705,319 @@ export default function App() {
                             </div>
                           ) : (
                             <>
-                              <div 
-                                onClick={() => handleTripleClick(goal.id, true)}
-                                className="flex items-center gap-3.5 min-w-0 flex-1 cursor-pointer select-none"
-                                title="এই ধাপে পরপর ৩ বার ক্লিক করলে এডিট ও ডিলিট অপশন আসবে"
-                              >
-                                {/* Distinct Theme-Styled Checkbox Box */}
-                                <button
-                                  type="button"
-                                  role="checkbox"
-                                  aria-checked={isChecked}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleCheckboxChange(goal.id, !isChecked);
-                                  }}
-                                  className={`w-6 h-6 flex items-center justify-center shrink-0 transition-all cursor-pointer shadow-sm ${
-                                    currentLayoutStyle === 'royal' 
-                                      ? 'rounded-md border-2 border-double' 
-                                      : currentLayoutStyle === 'modern' 
-                                      ? 'rounded-md border' 
-                                      : currentLayoutStyle === 'journal' 
-                                      ? 'rounded-md border-2 border-dashed' 
-                                      : 'rounded-lg border-2'
-                                  } ${
-                                    isChecked
-                                      ? (currentTheme === 'warm-gold'
-                                          ? 'bg-[#b45309] border-[#b45309] text-white shadow-amber-900/40'
-                                          : currentTheme === 'midnight'
-                                          ? 'bg-[#38bdf8] border-[#38bdf8] text-slate-950 shadow-sky-950/40'
-                                          : 'bg-neutral-900 border-neutral-900 text-white shadow-neutral-900/20')
-                                      : (currentTheme === 'warm-gold'
-                                          ? 'border-stone-400 bg-stone-100/70 hover:border-amber-600'
-                                          : currentTheme === 'midnight'
-                                          ? 'border-slate-500 bg-slate-800/80 hover:border-sky-400'
-                                          : 'border-neutral-400 bg-neutral-100/80 hover:border-neutral-800')
-                                  }`}
-                                  title={isChecked ? "সম্পন্ন হিসেবে চিহ্নিত আছে" : "সম্পন্ন করতে ক্লিক করুন"}
+                              <div className="flex items-center justify-between gap-3">
+                                <div 
+                                  onClick={() => handleTripleClick(goal.id, true)}
+                                  className="flex items-center gap-3.5 min-w-0 flex-1 cursor-pointer select-none"
+                                  title="এই ধাপে পরপর ৩ বার ক্লিক করলে এডিট ও ডিলিট অপশন আসবে"
                                 >
-                                  {isChecked && <Check size={16} strokeWidth={3.5} />}
-                                </button>
+                                  {/* Distinct Theme-Styled Checkbox Box */}
+                                  <button
+                                    type="button"
+                                    role="checkbox"
+                                    aria-checked={isChecked}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleCheckboxChange(goal.id, !isChecked);
+                                    }}
+                                    className={`w-6 h-6 flex items-center justify-center shrink-0 transition-all cursor-pointer shadow-sm ${
+                                      currentLayoutStyle === 'royal' 
+                                        ? 'rounded-md border-2 border-double' 
+                                        : currentLayoutStyle === 'modern' 
+                                        ? 'rounded-md border' 
+                                        : currentLayoutStyle === 'journal' 
+                                        ? 'rounded-md border-2 border-dashed' 
+                                        : 'rounded-lg border-2'
+                                    } ${
+                                      isChecked
+                                        ? (currentTheme === 'emerald-pearl'
+                                            ? 'bg-emerald-600 border-emerald-600 text-white shadow-emerald-900/30'
+                                            : currentTheme === 'midnight'
+                                            ? 'bg-[#38bdf8] border-[#38bdf8] text-slate-950 shadow-sky-950/40'
+                                            : 'bg-neutral-900 border-neutral-900 text-white shadow-neutral-900/20')
+                                        : (currentTheme === 'emerald-pearl'
+                                            ? 'border-emerald-300 bg-emerald-50/60 hover:border-emerald-600'
+                                            : currentTheme === 'midnight'
+                                            ? 'border-slate-500 bg-slate-800/80 hover:border-sky-400'
+                                            : 'border-neutral-400 bg-neutral-100/80 hover:border-neutral-800')
+                                    }`}
+                                    title={isChecked ? "সম্পন্ন হিসেবে চিহ্নিত আছে" : "সম্পন্ন করতে ক্লিক করুন"}
+                                  >
+                                    {isChecked && <Check size={16} strokeWidth={3.5} />}
+                                  </button>
 
-                                {/* Serial Badge by layout style */}
-                                {currentLayoutStyle === 'royal' ? (
-                                  <span className="font-serif text-xs font-bold text-amber-500 shrink-0">
-                                    ❖ {toBengaliNumber(serialNo)}.
-                                  </span>
-                                ) : currentLayoutStyle === 'modern' ? (
-                                  <span className="font-mono text-xs font-bold text-sky-400 opacity-80 shrink-0">
-                                    [{serialStr}]
-                                  </span>
-                                ) : currentLayoutStyle === 'journal' ? (
-                                  <span className="font-sans text-xs font-bold opacity-80 shrink-0 flex items-center gap-1">
-                                    📌 {toBengaliNumber(serialNo)}.
-                                  </span>
-                                ) : (
-                                  <span className="font-sans text-xs sm:text-sm font-bold opacity-70 shrink-0">
-                                    {serialStr}.
-                                  </span>
-                                )}
-
-                                <span 
-                                  className={`text-sm sm:text-base leading-relaxed ${
-                                    isChecked ? 'line-through font-medium opacity-100 decoration-2' : 'font-medium'
-                                  }`}
-                                >
-                                  {goal.text}
-                                </span>
-                              </div>
-
-                              {unlockedGoalDeletes[goal.id] && (
-                                <div className="flex items-center gap-1.5 shrink-0 font-sans" onClick={e => e.stopPropagation()}>
-                                  {confirmGoalDeleteId === goal.id ? (
-                                    <div className="flex items-center gap-1.5 bg-red-500/10 border border-red-500/30 text-red-600 px-2 py-1 rounded-xl text-xs font-semibold">
-                                      <span>মুছবেন?</span>
-                                      <button
-                                        onClick={() => handleDeleteGoal(sec.id, goal.id)}
-                                        className="bg-red-600 hover:bg-red-700 text-white px-2 py-0.5 rounded-lg text-xs cursor-pointer shadow-sm"
-                                      >
-                                        হ্যাঁ
-                                      </button>
-                                      <button
-                                        onClick={() => setConfirmGoalDeleteId(null)}
-                                        className="bg-neutral-300 dark:bg-neutral-700 hover:bg-neutral-400 text-neutral-800 dark:text-neutral-200 px-2 py-0.5 rounded-lg text-xs cursor-pointer"
-                                      >
-                                        না
-                                      </button>
-                                    </div>
+                                  {/* Serial Badge by layout style */}
+                                  {currentLayoutStyle === 'royal' ? (
+                                    <span className="font-serif text-xs font-bold text-indigo-500 shrink-0">
+                                      ❖ {toBengaliNumber(serialNo)}.
+                                    </span>
+                                  ) : currentLayoutStyle === 'modern' ? (
+                                    <span className="font-mono text-xs font-bold text-sky-400 opacity-80 shrink-0">
+                                      [{serialStr}]
+                                    </span>
+                                  ) : currentLayoutStyle === 'journal' ? (
+                                    <span className="font-sans text-xs font-bold opacity-80 shrink-0 flex items-center gap-1">
+                                      📌 {toBengaliNumber(serialNo)}.
+                                    </span>
                                   ) : (
-                                    <>
-                                      <button
-                                        onClick={() => {
-                                          setEditingGoalId(goal.id);
-                                          setEditingGoalText(goal.text);
-                                        }}
-                                        className="text-blue-600 hover:text-blue-700 px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-500/10 transition-colors cursor-pointer"
-                                        title="এডিট করুন"
-                                      >
-                                        এডিট
-                                      </button>
-                                      <button
-                                        onClick={() => setConfirmGoalDeleteId(goal.id)}
-                                        className="text-red-500 hover:text-red-600 px-2.5 py-1 rounded-lg text-xs font-semibold bg-red-500/10 transition-colors cursor-pointer"
-                                        title="মুছে ফেলুন"
-                                      >
-                                        ডিলিট
-                                      </button>
-                                    </>
+                                    <span className="font-sans text-xs sm:text-sm font-bold opacity-70 shrink-0">
+                                      {serialStr}.
+                                    </span>
+                                  )}
+
+                                  <span 
+                                    className={`text-sm sm:text-base leading-relaxed ${
+                                      isChecked ? 'line-through font-medium opacity-100 decoration-2' : 'font-medium'
+                                    }`}
+                                  >
+                                    {goal.text}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0 font-sans">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleSuggestionExpand(goal.id);
+                                    }}
+                                    title="শেখার সাজেশন"
+                                    aria-label="শেখার সাজেশন দেখুন"
+                                    className={`p-1 rounded-md transition-all cursor-pointer ${
+                                      expandedGoalSuggestions[goal.id]
+                                        ? currentTheme === 'emerald-pearl'
+                                          ? 'text-emerald-700 bg-emerald-100/80'
+                                          : currentTheme === 'midnight'
+                                          ? 'text-sky-400 bg-sky-950/80'
+                                          : 'text-neutral-900 bg-neutral-200/80'
+                                        : 'opacity-40 hover:opacity-100 hover:bg-current/5'
+                                    }`}
+                                  >
+                                    <Lightbulb size={14} />
+                                  </button>
+
+                                  <span className={`text-xs font-bold tabular-nums ${
+                                    currentProg === 100
+                                      ? (currentTheme === 'emerald-pearl' ? 'text-emerald-700' : currentTheme === 'midnight' ? 'text-sky-400' : 'text-neutral-900')
+                                      : 'opacity-75'
+                                  }`}>
+                                    {toBengaliNumber(currentProg)}%
+                                  </span>
+
+                                  {unlockedGoalDeletes[goal.id] && (
+                                    <div className="flex items-center gap-1.5 shrink-0 font-sans" onClick={e => e.stopPropagation()}>
+                                      {confirmGoalDeleteId === goal.id ? (
+                                        <div className="flex items-center gap-1.5 bg-red-500/10 border border-red-500/30 text-red-600 px-2 py-1 rounded-xl text-xs font-semibold">
+                                          <span>মুছবেন?</span>
+                                          <button
+                                            onClick={() => handleDeleteGoal(sec.id, goal.id)}
+                                            className="bg-red-600 hover:bg-red-700 text-white px-2 py-0.5 rounded-lg text-xs cursor-pointer shadow-sm"
+                                          >
+                                            হ্যাঁ
+                                          </button>
+                                          <button
+                                            onClick={() => setConfirmGoalDeleteId(null)}
+                                            className="bg-neutral-300 dark:bg-neutral-700 hover:bg-neutral-400 text-neutral-800 dark:text-neutral-200 px-2 py-0.5 rounded-lg text-xs cursor-pointer"
+                                          >
+                                            না
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <>
+                                          <button
+                                            onClick={() => {
+                                              setEditingGoalId(goal.id);
+                                              setEditingGoalText(goal.text);
+                                            }}
+                                            className="text-blue-600 hover:text-blue-700 px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-500/10 transition-colors cursor-pointer"
+                                            title="এডিট করুন"
+                                          >
+                                            এডিট
+                                          </button>
+                                          <button
+                                            onClick={() => setConfirmGoalDeleteId(goal.id)}
+                                            className="text-red-500 hover:text-red-600 px-2.5 py-1 rounded-lg text-xs font-semibold bg-red-500/10 transition-colors cursor-pointer"
+                                            title="মুছে ফেলুন"
+                                          >
+                                            ডিলিট
+                                          </button>
+                                        </>
+                                      )}
+                                    </div>
                                   )}
                                 </div>
-                              )}
+                              </div>
+
+                              {/* Individual Task Progress Tracker Bar */}
+                              <div
+                                onClick={e => e.stopPropagation()}
+                                className="pl-9 sm:pl-10 flex items-center gap-2.5 font-sans"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handleGoalProgressChange(goal.id, currentProg - 10)}
+                                  disabled={currentProg <= 0}
+                                  className="w-6 h-6 rounded-md border border-current/20 flex items-center justify-center text-xs font-bold opacity-75 hover:opacity-100 disabled:opacity-30 transition-opacity cursor-pointer shrink-0"
+                                  title="১০% কমান"
+                                  aria-label="অগ্রগতি ১০% কমান"
+                                >
+                                  −
+                                </button>
+
+                                <div className="relative flex-1 flex items-center h-5">
+                                  <div className={`w-full h-2 rounded-full overflow-hidden ${activeTheme.progressBarBg}`}>
+                                    <div
+                                      className={`h-full rounded-full transition-all duration-200 ${activeTheme.progressBarFill}`}
+                                      style={{ width: `${currentProg}%` }}
+                                    />
+                                  </div>
+                                  <input
+                                    type="range"
+                                    min={0}
+                                    max={100}
+                                    step={5}
+                                    value={currentProg}
+                                    onChange={(e) => handleGoalProgressChange(goal.id, Number(e.target.value))}
+                                    aria-label={`${goal.text} অগ্রগতি`}
+                                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                                  />
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleGoalProgressChange(goal.id, currentProg + 10)}
+                                  disabled={currentProg >= 100}
+                                  className="w-6 h-6 rounded-md border border-current/20 flex items-center justify-center text-xs font-bold opacity-75 hover:opacity-100 disabled:opacity-30 transition-opacity cursor-pointer shrink-0"
+                                  title="১০% বাড়ান"
+                                  aria-label="অগ্রগতি ১০% বাড়ান"
+                                >
+                                  +
+                                </button>
+                              </div>
+
+                              {/* Learning Suggestions Collapsible Checklist (only visible when toggled via subtle lightbulb icon) */}
+                              {expandedGoalSuggestions[goal.id] && (() => {
+                                const suggestions = getGoalSuggestions(goal);
+                                const learnedCount = suggestions.filter(
+                                  s => !!checkedSuggestions[`${goal.id}::${s}`]
+                                ).length;
+
+                                return (
+                                  <div onClick={e => e.stopPropagation()} className="pl-9 sm:pl-10 font-sans">
+                                      <div
+                                        className={`mt-1 p-3.5 rounded-xl border space-y-2.5 animate-fadeIn ${
+                                          currentTheme === 'emerald-pearl'
+                                            ? 'bg-emerald-50/50 border-emerald-200/90 text-slate-800'
+                                            : currentTheme === 'midnight'
+                                            ? 'bg-slate-900/70 border-slate-700/90 text-slate-200'
+                                            : 'bg-neutral-50 border-neutral-200 text-neutral-800'
+                                        }`}
+                                      >
+                                        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-current/10">
+                                          <span className="text-[11px] font-bold tracking-wide opacity-80 flex items-center gap-1.5">
+                                            <BookOpen size={12} />
+                                            <span>এই কাজের জন্য শেখার সাজেশন</span>
+                                          </span>
+                                          {suggestions.length > 0 && (
+                                            <span className="text-[11px] font-semibold opacity-70 tabular-nums">
+                                              {toBengaliNumber(learnedCount)}/{toBengaliNumber(suggestions.length)}টি সম্পন্ন
+                                            </span>
+                                          )}
+                                        </div>
+
+                                        {suggestions.length > 0 ? (
+                                          <ul className="space-y-1.5">
+                                            {suggestions.map((sug, sIdx) => {
+                                              const isSugDone = !!checkedSuggestions[`${goal.id}::${sug}`];
+                                              return (
+                                                <li
+                                                  key={`${goal.id}-sug-${sIdx}`}
+                                                  className={`group/sug flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-lg transition-colors ${
+                                                    isSugDone
+                                                      ? currentTheme === 'midnight'
+                                                        ? 'bg-sky-950/30 opacity-75'
+                                                        : 'bg-current/5 opacity-75'
+                                                      : 'hover:bg-current/5'
+                                                  }`}
+                                                >
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => toggleSuggestionCheck(goal.id, sug)}
+                                                    className="flex items-start gap-2.5 text-left flex-1 min-w-0 cursor-pointer"
+                                                  >
+                                                    <span
+                                                      className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
+                                                        isSugDone
+                                                          ? currentTheme === 'emerald-pearl'
+                                                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                                                            : currentTheme === 'midnight'
+                                                            ? 'bg-sky-400 border-sky-400 text-slate-950'
+                                                            : 'bg-neutral-800 border-neutral-800 text-white'
+                                                          : 'border-current/35 bg-transparent'
+                                                      }`}
+                                                    >
+                                                      {isSugDone && <Check size={11} strokeWidth={3} />}
+                                                    </span>
+                                                    <span
+                                                      className={`text-xs sm:text-[13px] leading-relaxed ${
+                                                        isSugDone ? 'line-through' : ''
+                                                      }`}
+                                                    >
+                                                      {sug}
+                                                    </span>
+                                                  </button>
+
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleDeleteSuggestionFromGoal(sec.id, goal.id, sIdx)}
+                                                    className="opacity-45 hover:opacity-100 hover:text-red-500 p-0.5 rounded transition-opacity cursor-pointer shrink-0"
+                                                    title="সাজেশনটি সরান"
+                                                    aria-label="সাজেশনটি সরান"
+                                                  >
+                                                    <X size={13} />
+                                                  </button>
+                                                </li>
+                                              );
+                                            })}
+                                          </ul>
+                                        ) : (
+                                          <p className="text-xs opacity-65 py-1">
+                                            এখনো কোনো শেখার সাজেশন যোগ করা হয়নি। নিচে থেকে যোগ করুন।
+                                          </p>
+                                        )}
+
+                                        {/* Add custom learning suggestion input */}
+                                        <div className="flex items-center gap-2 pt-1.5 border-t border-current/10">
+                                          <input
+                                            type="text"
+                                            value={newSuggestionInputs[goal.id] || ''}
+                                            onChange={e =>
+                                              setNewSuggestionInputs(prev => ({ ...prev, [goal.id]: e.target.value }))
+                                            }
+                                            onKeyDown={e => {
+                                              if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                handleAddSuggestionToGoal(sec.id, goal.id, newSuggestionInputs[goal.id] || '');
+                                              }
+                                            }}
+                                            placeholder="নতুন শেখার বিষয় বা বইয়ের নাম লিখুন..."
+                                            className={`flex-1 min-w-0 px-3 py-1.5 text-xs border rounded-lg focus:outline-none focus:border-current ${activeTheme.inputBg}`}
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleAddSuggestionToGoal(sec.id, goal.id, newSuggestionInputs[goal.id] || '')
+                                            }
+                                            disabled={!(newSuggestionInputs[goal.id] || '').trim()}
+                                            className={`${activeTheme.accentBtn} disabled:opacity-40 disabled:cursor-not-allowed px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0`}
+                                          >
+                                            <Plus size={12} /> যোগ
+                                          </button>
+                                        </div>
+                                      </div>
+                                  </div>
+                                );
+                              })()}
                             </>
                           )}
                         </li>
@@ -1705,15 +2029,15 @@ export default function App() {
                   <div className="mb-8 font-sans">
                     {addingGoalSectionId === sec.id ? (
                       <div className={`p-4 sm:p-5 rounded-2xl border-2 transition-all shadow-md ${
-                        currentTheme === 'warm-gold'
-                          ? 'border-amber-400 bg-amber-50/70 dark:bg-stone-900/80 text-stone-900'
+                        currentTheme === 'emerald-pearl'
+                          ? 'border-emerald-400 bg-emerald-50/70 dark:bg-slate-900/80 text-slate-900'
                           : currentTheme === 'midnight'
                           ? 'border-sky-400 bg-slate-900/90 text-slate-100'
                           : 'border-neutral-300 bg-neutral-50 dark:bg-neutral-900/90 text-neutral-900'
                       }`}>
                         <div className="flex items-center justify-between mb-2.5">
                           <label className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 opacity-90">
-                            <Plus size={14} className="text-amber-500" />
+                            <Plus size={14} className="text-emerald-500" />
                             <span>এই মূল লক্ষ্যে নতুন ধারা বা ধাপ যুক্ত করুন</span>
                           </label>
                           <span className="text-[10px] opacity-70">Enter চাপলে দ্রুত যুক্ত হবে</span>
@@ -1772,8 +2096,8 @@ export default function App() {
                             setNewGoalInputText('');
                           }}
                           className={`group px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer border shadow-xs ${
-                            currentTheme === 'warm-gold'
-                              ? 'bg-amber-100/70 hover:bg-amber-200/80 text-amber-950 border-amber-300'
+                            currentTheme === 'emerald-pearl'
+                              ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border-emerald-300'
                               : currentTheme === 'midnight'
                               ? 'bg-sky-950/60 hover:bg-sky-900/80 text-sky-200 border-sky-500/40'
                               : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-900 border-neutral-300'
@@ -1813,7 +2137,7 @@ export default function App() {
                               <div className="space-y-1.5 text-xs">
                                 {[
                                   { id: 'default', label: 'স্বাভাবিক থিম ধার (Default)', icon: '▫' },
-                                  { id: 'gold', label: 'উজ্জ্বল সোনালী ধার (Golden Edge)', icon: '🌟' },
+                                  { id: 'emerald', label: 'উজ্জ্বল পান্না ধার (Emerald Edge)', icon: '❇️' },
                                   { id: 'cyan', label: 'নীলকান্তমণি আভা ধার (Sapphire Glow)', icon: '💎' },
                                   { id: 'double', label: 'রয়্যাল ডাবল ফ্রেম ধার (Royal Double)', icon: '⚜' },
                                   { id: 'dashed', label: 'নোটবুক ড্যাশড ধার (Dashed Edge)', icon: '📌' },
@@ -2044,8 +2368,8 @@ export default function App() {
                   <span>ওয়েবসাইটের থিম ও ডিজাইন অনুযায়ী ডাউনলোড হবে</span>
                 </div>
                 <div className="text-[11px] opacity-75 leading-relaxed">
-                  সক্রিয় থিম: <span className="font-bold">{currentTheme === 'warm-gold' ? 'ওয়ার্ম গোল্ড' : currentTheme === 'midnight' ? 'মিডনাইট' : 'ব্ল্যাক অ্যান্ড হোয়াইট'}</span> · 
-                  ডিজাইন: <span className="font-bold">{currentLayoutStyle === 'royal' ? 'রয়্যাল হেরিটেজ' : currentLayoutStyle === 'modern' ? 'লাক্সারি গ্লাস' : currentLayoutStyle === 'journal' ? 'মাকতাবা ক্লাসিক' : 'এডিটরিয়াল মিনিমাল'}</span>
+                  সক্রিয় থিম: <span className="font-bold">{currentTheme === 'emerald-pearl' ? 'এমেরাল্ড পার্ল' : currentTheme === 'midnight' ? 'মিডনাইট' : 'ব্ল্যাক অ্যান্ড হোয়াইট'}</span> · 
+                  ডিজাইন: <span className="font-bold">{currentLayoutStyle === 'royal' ? 'রয়্যাল ইন্ডিগো' : currentLayoutStyle === 'modern' ? 'লাক্সারি গ্লাস' : currentLayoutStyle === 'journal' ? 'মাকতাবা ক্লাসিক' : 'এডিটরিয়াল মিনিমাল'}</span>
                 </div>
               </div>
 
@@ -2123,7 +2447,7 @@ export default function App() {
         onClick={() => setIsAddSectionModalOpen(true)}
         className={`fixed bottom-6 right-6 z-50 w-14 h-14 ${activeTheme.fabShadow} flex items-center justify-center hover:scale-105 active:scale-95 transition-all cursor-pointer ${
           currentLayoutStyle === 'royal'
-            ? 'rounded-2xl border border-amber-400/60 shadow-lg shadow-amber-950/40'
+            ? 'rounded-2xl border border-indigo-400/60 shadow-lg shadow-indigo-950/40'
             : currentLayoutStyle === 'modern'
             ? 'rounded-2xl border border-sky-300/60 shadow-[0_4px_25px_rgba(56,189,248,0.35)]'
             : currentLayoutStyle === 'journal'
