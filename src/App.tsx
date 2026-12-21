@@ -25,9 +25,11 @@ import {
   Bookmark,
   Award,
   Loader2,
-  Lightbulb
+  Lightbulb,
+  Compass
 } from 'lucide-react';
 import { BrandLogo, BrandEmblem } from './components/BrandLogo';
+import { MentorGuideView } from './components/MentorGuideView';
 import { generateAndDownloadPDF } from './utils/pdfExport';
 import { GOAL_SUGGESTIONS } from './data/goalSuggestions';
 
@@ -210,6 +212,7 @@ export default function App() {
   const [pdfSuccessMessage, setPdfSuccessMessage] = useState<string | null>(null);
   const [isAddSectionModalOpen, setIsAddSectionModalOpen] = useState<boolean>(false);
   const [isResetConfirmOpen, setIsResetConfirmOpen] = useState<boolean>(false);
+  const [activeView, setActiveView] = useState<'roadmap' | 'guide'>('roadmap');
 
   // Triple click delete & edit unlock states
   const [unlockedSectionDeletes, setUnlockedSectionDeletes] = useState<Record<string, boolean>>({});
@@ -799,7 +802,17 @@ export default function App() {
       {/* Top Navbar */}
       <header className={`sticky top-0 z-45 border-b backdrop-blur-md ${activeTheme.headerBg}`}>
         <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
-          <a href="#home" className="group">
+          <a
+            href="#home"
+            onClick={(e) => {
+              if (activeView === 'guide') {
+                e.preventDefault();
+                setActiveView('roadmap');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }
+            }}
+            className="group"
+          >
             <BrandLogo 
               layoutStyle={currentLayoutStyle} 
               theme={currentTheme} 
@@ -808,6 +821,26 @@ export default function App() {
           </a>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button 
+              className={`font-sans font-semibold text-xs px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl border transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeView === 'guide'
+                  ? currentTheme === 'emerald-pearl'
+                    ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-sm'
+                    : currentTheme === 'midnight'
+                    ? 'bg-sky-400 text-slate-950 border-sky-200 shadow-sm'
+                    : 'bg-white text-black border-white shadow-sm'
+                  : 'border-current/20 bg-white/10 hover:bg-white/20 text-white'
+              }`}
+              onClick={() => {
+                setActiveView(activeView === 'guide' ? 'roadmap' : 'guide');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              aria-label={activeView === 'guide' ? 'মূল লক্ষ্য পাতায় ফিরুন' : 'গাইড ও মেন্টর'}
+              title={activeView === 'guide' ? 'মূল লক্ষ্য পাতায় ফিরুন' : 'গাইড ও মেন্টর'}
+            >
+              {activeView === 'guide' ? <BookOpen size={15} /> : <Compass size={15} />}
+              <span className="hidden xs:inline">{activeView === 'guide' ? 'লক্ষ্য' : 'গাইড'}</span>
+            </button>
             <button 
               className={`font-sans font-semibold text-xs px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl shadow transition-all flex items-center gap-1.5 cursor-pointer ${activeTheme.menuBtn}`}
               onClick={() => { setIsMenuDrawerOpen(true); setMenuViewMode('settings'); }}
@@ -901,7 +934,32 @@ export default function App() {
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-6 space-y-6">
               {menuViewMode === 'nav' ? (
                 <div className="space-y-3 font-sans">
-                  <div className="text-[11px] uppercase tracking-wider font-semibold opacity-60 px-1 mb-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMenuDrawerOpen(false);
+                      setActiveView('guide');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className={`w-full p-3.5 rounded-xl border transition-all text-left flex items-center justify-between gap-3 cursor-pointer ${
+                      currentTheme === 'emerald-pearl'
+                        ? 'bg-emerald-600/15 border-emerald-400/40 text-emerald-100 hover:bg-emerald-600/25'
+                        : currentTheme === 'midnight'
+                        ? 'bg-sky-500/15 border-sky-400/40 text-sky-200 hover:bg-sky-500/25'
+                        : 'bg-white/10 border-white/25 text-white hover:bg-white/15'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Compass size={18} className="shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-bold text-sm truncate">গাইড ও মেন্টর</div>
+                        <div className="text-[10px] opacity-80 truncate">বাস্তব রোডম্যাপ, মেন্টর তালিকা ও প্রশ্নোত্তর</div>
+                      </div>
+                    </div>
+                    <ChevronRight size={15} className="opacity-70 shrink-0" />
+                  </button>
+
+                  <div className="text-[11px] uppercase tracking-wider font-semibold opacity-60 px-1 pt-2 mb-1">
                     সকল লক্ষ্যক্ষেত্র ও অধ্যায়
                   </div>
 
@@ -918,6 +976,7 @@ export default function App() {
                         key={s.id}
                         onClick={() => {
                           setIsMenuDrawerOpen(false);
+                          setActiveView('roadmap');
                           setTimeout(() => {
                             scrollToSection(s.id);
                           }, 80);
@@ -1155,6 +1214,32 @@ export default function App() {
         </div>
       )}
 
+      {activeView === 'guide' ? (
+        <MentorGuideView
+          onBack={() => {
+            setActiveView('roadmap');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onJumpToSection={(sectionId) => {
+            setActiveView('roadmap');
+            setTimeout(() => scrollToSection(sectionId), 80);
+          }}
+          sections={sections}
+          checkedState={checkedState}
+          goalProgress={goalProgress}
+          overallPercent={overallPercent}
+          totalGoalsCount={totalGoalsCount}
+          doneGoalsCount={doneGoalsCount}
+          currentTheme={currentTheme}
+          cardBg={activeTheme.cardBg}
+          inputBg={activeTheme.inputBg}
+          accentBtn={activeTheme.accentBtn}
+          secondaryBtn={activeTheme.secondaryBtn}
+          progressBarBg={activeTheme.progressBarBg}
+          progressBarFill={activeTheme.progressBarFill}
+        />
+      ) : (
+        <>
       {/* Hero Section */}
       <section id="home" className={`relative overflow-hidden ${activeTheme.heroBg} ${
         currentLayoutStyle === 'royal' ? 'border-y border-indigo-500/30' : currentLayoutStyle === 'modern' ? 'border-y border-white/10' : ''
@@ -2477,6 +2562,8 @@ export default function App() {
           </div>
         </div>
       </footer>
+        </>
+      )}
     </div>
   );
 }
