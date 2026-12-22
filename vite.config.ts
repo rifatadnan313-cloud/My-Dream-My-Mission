@@ -19,8 +19,8 @@ export default defineConfig(() => {
         includeAssets: ['favicon.svg', 'icon.svg'],
         manifest: {
           id: './',
-          name: 'Saiful Islam Rifat · Goal & Vision Roadmap',
-          short_name: 'SIR Roadmap',
+          name: 'My Mission',
+          short_name: 'My Mission',
           description: 'Saiful Islam Rifat - Lifelong Personal Goals, Vision, Knowledge & Roadmap App',
           theme_color: '#09090b',
           background_color: '#09090b',
@@ -50,7 +50,8 @@ export default defineConfig(() => {
       })
     ],
     server: {
-      hmr: false
+      hmr: false as const,
+      ws: false as const
     },
     resolve: {
       alias: {
